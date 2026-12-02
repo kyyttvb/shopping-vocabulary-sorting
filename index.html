@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vocabulary Sorting</title>
+<link rel="icon" type="image/png" href="favicon.png">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 50%, #fdf2f8 100%);
+      min-height: 100vh;
+      color: #1e293b;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Word chip styling and smooth transitions */
+    .word-chip {
+      user-select: none;
+      -webkit-user-select: none;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.2s ease, border-color 0.2s ease;
+      touch-action: manipulation;
+    }
+
+    .word-chip:not(.locked):hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 14px -3px rgba(15, 23, 42, 0.1);
+    }
+
+    .word-chip.selected {
+      outline: 3px solid #6366f1;
+      outline-offset: 2px;
+      transform: scale(1.04);
+      box-shadow: 0 8px 18px -4px rgba(99, 102, 241, 0.35);
+      background-color: #eef2ff;
+      border-color: #6366f1;
+      color: #312e81;
+    }
+
+    .word-chip.dragging {
+      opacity: 0.45;
+      transform: scale(0.96);
+    }
+
+    .word-chip.correct {
+      background-color: #ecfdf5 !important;
+      border-color: #34d399 !important;
+      color: #065f46 !important;
+      cursor: default !important;
+    }
+
+    .word-chip.incorrect {
+      background-color: #fef2f2 !important;
+      border-color: #f87171 !important;
+      color: #991b1b !important;
+    }
+
+    /* Drop zone highlight */
+    .drop-zone {
+      transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+    }
+
+    .drop-zone.drag-over {
+      transform: scale(1.015);
+      box-shadow: 0 10px 25px -5px rgba(99, 102, 241, 0.22);
+      border-color: #6366f1 !important;
+    }
+
+    .drop-zone.tap-target {
+      cursor: pointer;
+    }
+
+    /* Gentle shake animation for incorrect words */
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+
+    .animate-shake {
+      animation: shake 0.42s ease-in-out;
+    }
+
+    /* Subtle pop animation when placing a word */
+    @keyframes popIn {
+      0% { transform: scale(0.88); opacity: 0.5; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .animate-pop {
+      animation: popIn 0.2s ease-out;
+    }
+
+    /* Confetti canvas overlay */
+    #confetti-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 50;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-indigo-100 selection:text-indigo-900">
+  <!-- Confetti Overlay -->
+  <canvas id="confetti-canvas"></canvas>
+
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
+    <!-- Header Section -->
+    <header class="text-center mb-6 sm:mb-8">
+      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/80 border border-indigo-100 shadow-sm text-xs font-semibold text-indigo-600 mb-3">
+        <span>✈️ Travel &amp; Daily Life</span>
+        <span class="text-slate-300">•</span>
+        <span>A2–B1</span>
+      </div>
+      <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 mb-2">
+        Vocabulary Sorting
+      </h1>
+      <p class="text-slate-600 text-sm sm:text-base max-w-2xl mx-auto">
+        Put all 16 words into the right category. Drag a word or tap a word, then tap a box.
+      </p>
+
+      <!-- Progress Pill -->
+      <div class="mt-4 inline-flex items-center gap-3 bg-white/90 backdrop-blur px-4 py-2 rounded-full shadow-sm border border-slate-200/80">
+        <div class="w-32 sm:w-40 h-2.5 bg-slate-100 rounded-full overflow-hidden">
+          <div id="progress-bar" class="h-full bg-gradient-to-r from-indigo-500 to-purple-500 rounded-full transition-all duration-300" style="width: 0%;"></div>
+        </div>
+        <span id="progress-text" class="text-sm font-semibold text-slate-700 tabular-nums">
+          0 / 16 placed
+        </span>
+      </div>
+    </header>
+
+    <!-- Word Bank Section -->
+    <section class="mb-6 sm:mb-8">
+      <div class="flex items-center justify-between mb-2.5 px-1">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-500">
+          Word Bank
+        </h2>
+        <span id="selection-hint" class="text-xs font-medium text-indigo-600 hidden">
+          Tap a category box to place the word
+        </span>
+      </div>
+
+      <div
+        id="word-bank"
+        data-zone="bank"
+        class="drop-zone min-h-[96px] bg-white/85 backdrop-blur rounded-2xl border-2 border-dashed border-slate-300 p-4 shadow-sm flex flex-wrap gap-2.5 items-start content-start"
+      >
+        <!-- Word chips are rendered here -->
+      </div>
+    </section>
+
+    <!-- Three Category Columns -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 mb-8">
+      <!-- Category 1: Shopping -->
+      <div
+        id="cat-shopping"
+        data-zone="shopping"
+        class="drop-zone flex flex-col rounded-2xl bg-gradient-to-b from-rose-50/90 to-white border-2 border-rose-200/80 shadow-sm p-4 min-h-[220px] sm:min-h-[260px]"
+      >
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-rose-100">
+          <div class="flex items-center gap-2.5">
+            <span class="w-9 h-9 rounded-xl bg-rose-100 text-xl flex items-center justify-center shadow-inner">🛍️</span>
+            <h3 class="font-bold text-slate-800 text-base sm:text-lg">Shopping</h3>
+          </div>
+          <span id="count-shopping" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-rose-100/80 text-rose-700">0</span>
+        </div>
+        <div class="category-items flex flex-wrap gap-2 items-start content-start flex-1"></div>
+      </div>
+
+      <!-- Category 2: Café & Restaurant -->
+      <div
+        id="cat-cafe"
+        data-zone="cafe"
+        class="drop-zone flex flex-col rounded-2xl bg-gradient-to-b from-amber-50/90 to-white border-2 border-amber-200/80 shadow-sm p-4 min-h-[220px] sm:min-h-[260px]"
+      >
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-amber-100">
+          <div class="flex items-center gap-2.5">
+            <span class="w-9 h-9 rounded-xl bg-amber-100 text-xl flex items-center justify-center shadow-inner">☕</span>
+            <h3 class="font-bold text-slate-800 text-base sm:text-lg">Café &amp; Restaurant</h3>
+          </div>
+          <span id="count-cafe" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100/80 text-amber-800">0</span>
+        </div>
+        <div class="category-items flex flex-wrap gap-2 items-start content-start flex-1"></div>
+      </div>
+
+      <!-- Category 3: Money & Payments -->
+      <div
+        id="cat-money"
+        data-zone="money"
+        class="drop-zone flex flex-col rounded-2xl bg-gradient-to-b from-sky-50/90 to-white border-2 border-sky-200/80 shadow-sm p-4 min-h-[220px] sm:min-h-[260px]"
+      >
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-sky-100">
+          <div class="flex items-center gap-2.5">
+            <span class="w-9 h-9 rounded-xl bg-sky-100 text-xl flex items-center justify-center shadow-inner">💳</span>
+            <h3 class="font-bold text-slate-800 text-base sm:text-lg">Money &amp; Payments</h3>
+          </div>
+          <span id="count-money" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-sky-100/80 text-sky-800">0</span>
+        </div>
+        <div class="category-items flex flex-wrap gap-2 items-start content-start flex-1"></div>
+      </div>
+    </section>
+
+    <!-- Feedback Banner -->
+    <div id="feedback-box" class="hidden mb-6 max-w-2xl mx-auto rounded-2xl px-5 py-4 text-center font-semibold text-sm sm:text-base shadow-sm border transition-all"></div>
+
+    <!-- Bottom Controls -->
+    <footer class="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
+      <button
+        id="btn-check"
+        type="button"
+        class="px-8 py-3.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 active:scale-[0.98] text-white font-bold text-base shadow-md shadow-indigo-200 transition-all cursor-pointer"
+      >
+        Check
+      </button>
+
+      <button
+        id="btn-try-again"
+        type="button"
+        class="hidden px-6 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.98] text-white font-bold text-base shadow-md shadow-amber-200 transition-all cursor-pointer"
+      >
+        Try Again
+      </button>
+
+      <button
+        id="btn-play-again"
+        type="button"
+        class="hidden px-7 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-bold text-base shadow-md shadow-emerald-200 transition-all cursor-pointer"
+      >
+        Play Again
+      </button>
+
+      <button
+        id="btn-reset"
+        type="button"
+        class="px-5 py-3.5 rounded-xl bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-600 font-semibold text-sm sm:text-base border border-slate-200 shadow-sm transition-all cursor-pointer"
+      >
+        Reset
+      </button>
+    </footer>
+  </main>
+
+  <script>
+    /**
+     * Vocabulary Sorting Game
+     * Supports Drag & Drop + Click/Tap placement, partial/full checking,
+     * locking correct answers, and retrying incorrect answers.
+     */
+
+    // 16 vocabulary items with accepted categories
+    // "receipt" and "refund" are accepted in both Shopping and Money & Payments
+    const WORDS_DATA = [
+      { id: 'w1',  text: 'fitting room',      valid: ['shopping'] },
+      { id: 'w2',  text: 'starter',           valid: ['cafe'] },
+      { id: 'w3',  text: 'currency exchange', valid: ['money'] },
+      { id: 'w4',  text: 'receipt',           valid: ['shopping', 'money'] },
+      { id: 'w5',  text: 'side dish',         valid: ['cafe'] },
+      { id: 'w6',  text: 'ATM',               valid: ['money'] },
+      { id: 'w7',  text: 'discount',          valid: ['shopping'] },
+      { id: 'w8',  text: 'cutlery',           valid: ['cafe'] },
+      { id: 'w9',  text: 'refund',            valid: ['shopping', 'money'] },
+      { id: 'w10', text: 'main course',       valid: ['cafe'] },
+      { id: 'w11', text: 'change',            valid: ['money'] },
+      { id: 'w12', text: 'napkin',            valid: ['cafe'] },
+      { id: 'w13', text: 'size',              valid: ['shopping'] },
+      { id: 'w14', text: 'still water',       valid: ['cafe'] },
+      { id: 'w15', text: 'cash',              valid: ['money'] },
+      { id: 'w16', text: 'takeaway',          valid: ['cafe'] }
+    ];
+
+    // Game State
+    let state = {
+      items: [],          // { id, text, valid, zone: 'bank'|'shopping'|'cafe'|'money', status: 'idle'|'correct'|'incorrect', locked: false }
+      selectedId: null,   // Currently tapped/selected word id
+      draggedId: null     // Currently dragged word id
+    };
+
+    // DOM Elements
+    const wordBankEl = document.getElementById('word-bank');
+    const progressBarEl = document.getElementById('progress-bar');
+    const progressTextEl = document.getElementById('progress-text');
+    const selectionHintEl = document.getElementById('selection-hint');
+    const feedbackBoxEl = document.getElementById('feedback-box');
+
+    const btnCheck = document.getElementById('btn-check');
+    const btnTryAgain = document.getElementById('btn-try-again');
+    const btnPlayAgain = document.getElementById('btn-play-again');
+    const btnReset = document.getElementById('btn-reset');
+
+    const dropZones = document.querySelectorAll('.drop-zone');
+
+    // Fisher-Yates shuffle
+    function shuffleArray(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    // Initialize or restart game
+    function initGame() {
+      stopConfetti();
+      state.selectedId = null;
+      state.draggedId = null;
+      state.items = shuffleArray(WORDS_DATA).map(item => ({
+        ...item,
+        zone: 'bank',
+        status: 'idle',
+        locked: false
+      }));
+
+      hideFeedback();
+      btnCheck.classList.remove('hidden');
+      btnTryAgain.classList.add('hidden');
+      btnPlayAgain.classList.add('hidden');
+
+      render();
+    }
+
+    // Move a word to a target zone ('bank', 'shopping', 'cafe', 'money')
+    function moveWord(wordId, targetZone) {
+      const item = state.items.find(w => w.id === wordId);
+      if (!item || item.locked) return;
+
+      item.zone = targetZone;
+      // Moving an incorrect word clears its red status immediately
+      if (item.status === 'incorrect') {
+        item.status = 'idle';
+      }
+      state.selectedId = null;
+
+      // Update Try Again button visibility if no incorrect words remain
+      const hasIncorrect = state.items.some(w => w.status === 'incorrect');
+      if (!hasIncorrect) {
+        btnTryAgain.classList.add('hidden');
+      }
+
+      render(wordId);
+    }
+
+    // Create a single word chip DOM element
+    function createWordChip(item, animateId) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.dataset.id = item.id;
+      chip.draggable = !item.locked;
+
+      let baseClasses =
+        'word-chip inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm sm:text-base font-semibold border shadow-sm ';
+
+      if (item.locked && item.status === 'correct') {
+        baseClasses += 'correct locked ';
+      } else if (item.status === 'incorrect') {
+        baseClasses += 'incorrect cursor-grab active:cursor-grabbing ';
+      } else {
+        baseClasses += 'bg-white border-slate-200 text-slate-800 cursor-grab active:cursor-grabbing ';
+      }
+
+      if (state.selectedId === item.id) {
+        baseClasses += 'selected ';
+      }
+
+      if (animateId === item.id) {
+        baseClasses += 'animate-pop ';
+      }
+
+      chip.className = baseClasses;
+
+      // Label + subtle status icon
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = item.text;
+      chip.appendChild(labelSpan);
+
+      if (item.status === 'correct') {
+        const icon = document.createElement('span');
+        icon.className = 'text-emerald-600 font-bold text-sm';
+        icon.textContent = '✓';
+        icon.setAttribute('aria-label', 'correct');
+        chip.appendChild(icon);
+      } else if (item.status === 'incorrect') {
+        const icon = document.createElement('span');
+        icon.className = 'text-red-500 font-bold text-sm';
+        icon.textContent = '✗';
+        icon.setAttribute('aria-label', 'incorrect');
+        chip.appendChild(icon);
+      }
+
+      // Click / Tap selection
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (item.locked) return;
+
+        if (state.selectedId === item.id) {
+          state.selectedId = null;
+        } else {
+          state.selectedId = item.id;
+        }
+        render();
+      });
+
+      // Drag events (Desktop)
+      if (!item.locked) {
+        chip.addEventListener('dragstart', (e) => {
+          state.draggedId = item.id;
+          state.selectedId = null;
+          e.dataTransfer.setData('text/plain', item.id);
+          e.dataTransfer.effectAllowed = 'move';
+          setTimeout(() => chip.classList.add('dragging'), 0);
+        });
+
+        chip.addEventListener('dragend', () => {
+          state.draggedId = null;
+          chip.classList.remove('dragging');
+          dropZones.forEach(z => z.classList.remove('drag-over'));
+        });
+      }
+
+      return chip;
+    }
+
+    // Render all zones, counts, and progress bar
+    function render(animateId = null) {
+      // Clear containers
+      wordBankEl.innerHTML = '';
+      document.querySelector('#cat-shopping .category-items').innerHTML = '';
+      document.querySelector('#cat-cafe .category-items').innerHTML = '';
+      document.querySelector('#cat-money .category-items').innerHTML = '';
+
+      const counts = { bank: 0, shopping: 0, cafe: 0, money: 0 };
+
+      state.items.forEach(item => {
+        counts[item.zone]++;
+        const chip = createWordChip(item, animateId);
+
+        if (item.zone === 'bank') {
+          wordBankEl.appendChild(chip);
+        } else {
+          const targetContainer = document.querySelector(`#cat-${item.zone} .category-items`);
+          if (targetContainer) targetContainer.appendChild(chip);
+        }
+      });
+
+      // Empty bank helper message
+      if (counts.bank === 0) {
+        const emptyMsg = document.createElement('p');
+        emptyMsg.className = 'text-sm text-slate-400 italic w-full text-center py-4';
+        emptyMsg.textContent = 'All words are placed! Click "Check" below.';
+        wordBankEl.appendChild(emptyMsg);
+      }
+
+      // Update category counts
+      document.getElementById('count-shopping').textContent = counts.shopping;
+      document.getElementById('count-cafe').textContent = counts.cafe;
+      document.getElementById('count-money').textContent = counts.money;
+
+      // Update progress bar
+      const placedCount = WORDS_DATA.length - counts.bank;
+      const percent = Math.round((placedCount / WORDS_DATA.length) * 100);
+      progressBarEl.style.width = `${percent}%`;
+      progressTextEl.textContent = `${placedCount} / ${WORDS_DATA.length} placed`;
+
+      // Selection hint & tap-target styling
+      if (state.selectedId) {
+        selectionHintEl.classList.remove('hidden');
+        dropZones.forEach(z => z.classList.add('tap-target'));
+      } else {
+        selectionHintEl.classList.add('hidden');
+        dropZones.forEach(z => z.classList.remove('tap-target'));
+      }
+    }
+
+    // Setup Drop Zone listeners (both Drag & Drop and Tap-to-place)
+    dropZones.forEach(zoneEl => {
+      const zoneName = zoneEl.dataset.zone;
+
+      zoneEl.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        zoneEl.classList.add('drag-over');
+      });
+
+      zoneEl.addEventListener('dragleave', (e) => {
+        if (!zoneEl.contains(e.relatedTarget)) {
+          zoneEl.classList.remove('drag-over');
+        }
+      });
+
+      zoneEl.addEventListener('drop', (e) => {
+        e.preventDefault();
+        zoneEl.classList.remove('drag-over');
+        const id = e.dataTransfer.getData('text/plain') || state.draggedId;
+        if (id) {
+          moveWord(id, zoneName);
+        }
+      });
+
+      // Tap / Click a zone to move the currently selected word there
+      zoneEl.addEventListener('click', () => {
+        if (state.selectedId) {
+          moveWord(state.selectedId, zoneName);
+        }
+      });
+    });
+
+    // Show feedback banner
+    function showFeedback(message, type = 'info') {
+      feedbackBoxEl.textContent = message;
+      feedbackBoxEl.className =
+        'mb-6 max-w-2xl mx-auto rounded-2xl px-5 py-4 text-center font-semibold text-sm sm:text-base shadow-sm border transition-all ';
+
+      if (type === 'success') {
+        feedbackBoxEl.className += 'bg-emerald-50 border-emerald-200 text-emerald-800';
+      } else if (type === 'warning') {
+        feedbackBoxEl.className += 'bg-amber-50 border-amber-200 text-amber-800';
+      } else {
+        feedbackBoxEl.className += 'bg-indigo-50 border-indigo-200 text-indigo-800';
+      }
+    }
+
+    function hideFeedback() {
+      feedbackBoxEl.className = 'hidden';
+      feedbackBoxEl.textContent = '';
+    }
+
+    // Check Answers Logic
+    btnCheck.addEventListener('click', () => {
+      state.selectedId = null;
+
+      let correctCount = 0;
+      let incorrectCount = 0;
+      let unplacedCount = 0;
+      const newlyIncorrectIds = [];
+
+      state.items.forEach(item => {
+        if (item.zone === 'bank') {
+          unplacedCount++;
+          item.status = 'idle';
+        } else if (item.valid.includes(item.zone)) {
+          item.status = 'correct';
+          item.locked = true;
+          correctCount++;
+        } else {
+          item.status = 'incorrect';
+          item.locked = false;
+          incorrectCount++;
+          newlyIncorrectIds.push(item.id);
+        }
+      });
+
+      render();
+
+      // Trigger gentle shake animation on incorrect words
+      if (newlyIncorrectIds.length > 0) {
+        requestAnimationFrame(() => {
+          newlyIncorrectIds.forEach(id => {
+            const el = document.querySelector(`.word-chip[data-id="${id}"]`);
+            if (el) {
+              el.classList.remove('animate-shake');
+              void el.offsetWidth; // Force reflow
+              el.classList.add('animate-shake');
+            }
+          });
+        });
+      }
+
+      // Determine feedback and buttons
+      if (correctCount === WORDS_DATA.length) {
+        showFeedback('Great job! All 16 words are correct! 🎉', 'success');
+        btnCheck.classList.add('hidden');
+        btnTryAgain.classList.add('hidden');
+        btnPlayAgain.classList.remove('hidden');
+        launchConfetti();
+      } else if (unplacedCount > 0 && incorrectCount === 0) {
+        showFeedback(
+          `Place all 16 words to finish! (${correctCount} / 16 correct so far)`,
+          'info'
+        );
+        btnTryAgain.classList.add('hidden');
+      } else if (unplacedCount > 0 && incorrectCount > 0) {
+        showFeedback(
+          `${correctCount} / 16 correct. Fix the red words and place all 16 words to finish!`,
+          'warning'
+        );
+        btnTryAgain.classList.remove('hidden');
+      } else {
+        showFeedback(
+          `${correctCount} / 16 correct. Fix the red words and try again!`,
+          'warning'
+        );
+        btnTryAgain.classList.remove('hidden');
+      }
+    });
+
+    // Try Again: move all incorrect (red) words back to Word Bank
+    btnTryAgain.addEventListener('click', () => {
+      state.selectedId = null;
+      state.items.forEach(item => {
+        if (item.status === 'incorrect') {
+          item.zone = 'bank';
+          item.status = 'idle';
+        }
+      });
+      btnTryAgain.classList.add('hidden');
+      showFeedback('Red words are back in the Word Bank. Try placing them again!', 'info');
+      render();
+    });
+
+    // Play Again & Reset
+    btnPlayAgain.addEventListener('click', initGame);
+    btnReset.addEventListener('click', initGame);
+
+    /* ---------- Lightweight Confetti Celebration ---------- */
+    const confettiCanvas = document.getElementById('confetti-canvas');
+    const ctx = confettiCanvas.getContext('2d');
+    let confettiParticles = [];
+    let confettiAnimId = null;
+
+    function resizeCanvas() {
+      confettiCanvas.width = window.innerWidth;
+      confettiCanvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function launchConfetti() {
+      const colors = ['#6366f1', '#ec4899', '#10b981', '#f59e0b', '#38bdf8', '#a855f7'];
+      confettiParticles = Array.from({ length: 90 }, () => ({
+        x: Math.random() * confettiCanvas.width,
+        y: Math.random() * -confettiCanvas.height * 0.6,
+        w: 6 + Math.random() * 6,
+        h: 4 + Math.random() * 4,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        vx: (Math.random() - 0.5) * 2.5,
+        vy: 2.2 + Math.random() * 3.2,
+        angle: Math.random() * Math.PI * 2,
+        vAngle: (Math.random() - 0.5) * 0.14,
+        opacity: 1
+      }));
+
+      if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+      animateConfetti();
+    }
+
+    function animateConfetti() {
+      ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      let active = 0;
+
+      confettiParticles.forEach(p => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.angle += p.vAngle;
+
+        if (p.y > confettiCanvas.height * 0.78) {
+          p.opacity -= 0.02;
+        }
+
+        if (p.opacity > 0 && p.y < confettiCanvas.height + 20) {
+          active++;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.opacity);
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.angle);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          ctx.restore();
+        }
+      });
+
+      if (active > 0) {
+        confettiAnimId = requestAnimationFrame(animateConfetti);
+      } else {
+        ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        confettiAnimId = null;
+      }
+    }
+
+    function stopConfetti() {
+      if (confettiAnimId) {
+        cancelAnimationFrame(confettiAnimId);
+        confettiAnimId = null;
+      }
+      ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+    }
+
+    // Start the game on load
+    window.addEventListener('DOMContentLoaded', initGame);
+  </script>
+</body>
+</html>
